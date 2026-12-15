@@ -2779,3 +2779,210 @@ h1 {
     max-height: 65dvh;
   }
 }
+/* 療程行事曆：卡片／行事曆切換 */
+.view-switch {
+  display: inline-flex;
+  flex-shrink: 0;
+  background: #e9ece2;
+  border-radius: 8px;
+  padding: 3px;
+}
+.view-switch button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #66725d;
+  white-space: nowrap;
+}
+.view-switch button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--green);
+}
+.treatment-toolbar .filter-tabs button {
+  font-size: 12px;
+  color: #66725d;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.treatment-toolbar .filter-tabs button.selected {
+  color: #fff;
+  background: var(--green);
+  border-color: var(--green);
+}
+.treatment-section {
+  margin-bottom: 30px;
+}
+.treatment-section h2 {
+  font-family: var(--serif);
+  font-size: 17px;
+  font-weight: 500;
+  margin-bottom: 13px;
+}
+.treatment-section h2 small {
+  font-family: inherit;
+  font-size: 12px;
+  color: #74806b;
+  margin-left: 7px;
+}
+.treatment-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+.treatment-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 19px 20px;
+  min-height: 178px;
+  line-height: 1.6;
+}
+.treatment-card:hover {
+  border-color: #b1bfa5;
+}
+.treatment-card.planned {
+  background: #fffdf7;
+  border-color: #ecdcb6;
+}
+.treatment-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: #74806b;
+}
+.treatment-pill {
+  background: #e3ead9;
+  color: #4c6239;
+  border-radius: 5px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+.treatment-pill.planned {
+  background: #f8ecd2;
+  color: #80560f;
+}
+.treatment-card strong {
+  font-family: var(--serif);
+  font-size: 18px;
+  font-weight: 500;
+  margin-top: 13px;
+  overflow-wrap: anywhere;
+}
+.treatment-sub {
+  font-size: 12px;
+  color: #74806b;
+  overflow-wrap: anywhere;
+}
+.treatment-when {
+  font-size: 13px;
+  margin-top: auto;
+  padding-top: 14px;
+}
+.treatment-files {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 11px;
+  padding-top: 9px;
+  border-top: 1px solid #ecefe6;
+  font-size: 12px;
+  color: #74806b;
+}
+.treatment-files.has-files {
+  color: #3f552d;
+  font-weight: 600;
+}
+.month-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 19px 14px;
+  font-size: 12px;
+  color: #74806b;
+}
+.month-jump button {
+  background: #f0f3ea;
+  color: #4c6239;
+  border-radius: 5px;
+  padding: 5px 9px;
+}
+.month-jump button[aria-pressed="true"] {
+  background: var(--green);
+  color: #fff;
+}
+.day-events > span.treatment {
+  font-size: 11px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: #d3dfc5;
+  color: #3f552d;
+}
+.day-events > span.treatment.planned {
+  background: #f8ecd2;
+  color: #80560f;
+}
+.calendar-legend,
+.calendar-legend span:last-child {
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #74806b;
+}
+.calendar-legend i.treatment {
+  background: #5e7750;
+}
+.calendar-legend i.planned {
+  background: #dbb45c;
+}
+.agenda-item > .agenda-mark {
+  display: grid;
+  place-items: center;
+  flex: 0 0 20px;
+  height: 20px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: #e3ead9;
+  color: #4c6239;
+}
+.agenda-item > .agenda-mark.planned {
+  background: #f8ecd2;
+  color: #80560f;
+}
+@media (max-width: 1000px) {
+  .treatment-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .treatment-toolbar {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .view-switch button {
+    flex: 1;
+    min-height: 40px;
+  }
+  .month-jump {
+    padding-inline: 13px;
+  }
+  .month-jump button {
+    min-height: 32px;
+  }
+}
+@media (max-width: 480px) {
+  .treatment-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .treatment-card {
+    min-height: 0;
+  }
+}

@@ -211,13 +211,17 @@ flowchart TD
 flowchart TD
     A["保養與諮詢"]:::user --> B["保存保養步驟，查看療程醫囑及固定提問清單"]:::user
     B --> C["按安排諮詢"]:::user
-    D["行事曆 → 選日期 → 新增日程"]:::user --> E["填標題、日期、時間或全天，選填地點"]:::user
+    K["新增療程，填日期與選填時間、地點"]:::user --> L["療程行事曆以卡片或月曆顯示同一筆療程"]:::system
+    L --> I
+    D["療程行事曆 → 行事曆 → 選日期 → 新增日程"]:::user --> E["填標題、日期、時間或全天，選填地點"]:::user
     C --> E
     E --> F["儲存日程（F06）"]:::user
     F -->|"成功"| G["月曆及當日清單顯示日程"]:::system
     G --> H["標為完成或恢復待追蹤"]:::user
     H --> G
-    G --> I["匯出全部日程 .ics"]:::user
+    H -->|"類型為療程"| M["確認後帶入內容，建立療程紀錄"]:::user
+    M --> L
+    G --> I["匯出療程與日程 .ics"]:::user
     I --> J["手動匯入手機或電腦行事曆"]:::user
     classDef user fill:#E8F2EB,stroke:#246A60,color:#193A35
     classDef system fill:#EFF2F2,stroke:#96A9A0,color:#193A35

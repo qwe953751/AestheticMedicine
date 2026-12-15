@@ -1,10 +1,5 @@
 export type Kind =
-  | "treatment"
-  | "photo"
-  | "journal"
-  | "report"
-  | "routine"
-  | "event";
+  "treatment" | "photo" | "journal" | "report" | "routine" | "event";
 export type Attachment = {
   id: string;
   name: string;
@@ -51,7 +46,15 @@ export const labels: Record<Kind, string> = {
 export const MAX_FILE = 50 * 1024 * 1024;
 export const MAX_BACKUP = 100 * 1024 * 1024;
 export const fieldNames: Record<Kind, string[]> = {
-  treatment: ["area", "clinic", "doctor", "cost", "instructions"],
+  treatment: [
+    "time",
+    "area",
+    "clinic",
+    "location",
+    "doctor",
+    "cost",
+    "instructions",
+  ],
   photo: ["stage", "angle"],
   journal: ["feeling", "products"],
   report: ["source", "sourceUrl", "device", "version"],
@@ -113,6 +116,89 @@ export function sorted(entries: Entry[]) {
     (a, b) =>
       b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt),
   );
+}
+const byTime = (a: Entry, b: Entry) =>
+  a.date.localeCompare(b.date) ||
+  (a.fields.time || "").localeCompare(b.fields.time || "") ||
+  a.createdAt.localeCompare(b.createdAt);
+// 療程沒有狀態欄位：日期在今天（台北）以後的是已排定，其餘都算已做過。
+export const isPlanned = (entry: Entry, now = today()) =>
+  entry.kind === "treatment" && entry.date > now;
+export function relativeDay(date: string, now = today()) {
+  const days = daysBetween(date, now);
+  return days === 0 ? "今天" : days > 0 ? `${days} 天後` : `${-days} 天前`;
+}
+// 同一項目只忽略全半形、大小寫與空白差異，不猜測不同寫法是否相同。
+export const itemKey = (title: string) =>
+  title.normalize("NFKC").toLocaleLowerCase().replace(/\s+/g, "");
+export type Visit = { entry: Entry; number: number };
+/** 全部療程依日期先後編號，第 1 次在最前面。 */
+export const treatmentVisits = (entries: Entry[]): Visit[] =>
+  entries
+    .filter((e) => e.kind === "treatment")
+    .sort(byTime)
+    .map((entry, i) => ({ entry, number: i + 1 }));
+/** 已做過的項目與次數，次數多的在前；名稱採最近一次的寫法。 */
+export function treatmentItems(entries: Entry[], now = today()) {
+  const items = new Map<string, { title: string; count: number }>();
+  for (const { entry } of treatmentVisits(entries)) {
+    if (isPlanned(entry, now)) continue;
+    const key = itemKey(entry.title);
+    items.set(key, {
+      title: entry.title,
+      count: (items.get(key)?.count || 0) + 1,
+    });
+  }
+  return [...items]
+    .map(([key, item]) => ({ key, ...item }))
+    .sort((a, b) => b.count - a.count);
+}
+const isRecordedBy = (event: Entry, treatment?: Entry) =>
+  event.kind === "event" &&
+  event.fields.type === "療程" &&
+  treatment?.kind === "treatment" &&
+  event.treatmentId === treatment.id &&
+  event.date === treatment.date;
+/** 行事曆直接讀療程與日程；已有同日療程紀錄的「療程」日程不重複列出。 */
+export function calendarItems(entries: Entry[]) {
+  const treatments = new Map(
+    entries.filter((e) => e.kind === "treatment").map((e) => [e.id, e]),
+  );
+  return entries
+    .filter(
+      (e) =>
+        e.kind === "treatment" ||
+        (e.kind === "event" && !isRecordedBy(e, treatments.get(e.treatmentId))),
+    )
+    .sort(byTime);
+}
+/** 由「療程」日程帶入療程紀錄草稿。 */
+export function treatmentFromEvent(event: Entry): Entry {
+  const draft = newEntry("treatment");
+  for (const key of ["time", "location"])
+    if (event.fields[key]) draft.fields[key] = event.fields[key];
+  return { ...draft, title: event.title, date: event.date, notes: event.notes };
+}
+/** 寫入一筆紀錄，並讓對應的「療程」日程跟著療程日期走。 */
+export function upsertEntry(
+  entries: Entry[],
+  entry: Entry,
+  sourceEventId?: string,
+) {
+  const previous = entries.find((e) => e.id === entry.id);
+  return [
+    ...entries
+      .filter((e) => e.id !== entry.id)
+      .map((e) => {
+        if (entry.kind !== "treatment") return e;
+        if (e.id === sourceEventId)
+          return { ...e, treatmentId: entry.id, date: entry.date };
+        return entry.date !== previous?.date && isRecordedBy(e, previous)
+          ? { ...e, date: entry.date }
+          : e;
+      }),
+    entry,
+  ];
 }
 export function monthDays(month: string) {
   const [year, m] = month.split("-").map(Number);
@@ -184,29 +270,31 @@ export function calendarExport(entries: Entry[]) {
     "VERSION:2.0",
     "PRODID:-//Skin Journal//ZH-TW",
     "CALSCALE:GREGORIAN",
-    ...entries
-      .filter((e) => e.kind === "event")
-      .flatMap((e) => {
-        const time = e.fields.time;
-        const start = time
-          ? "DTSTART:" +
-            new Date(`${e.date}T${time}:00+08:00`)
-              .toISOString()
-              .replace(/[-:]/g, "")
-              .replace(/\.\d{3}/, "")
-          : "DTSTART;VALUE=DATE:" + e.date.replace(/-/g, "");
-        return [
-          "BEGIN:VEVENT",
-          `UID:${e.id}@skin-journal`,
-          `DTSTAMP:${timestamp}`,
-          start,
-          "SUMMARY:" + escapeICS(e.title),
-          "DESCRIPTION:" + escapeICS(e.notes),
-          "LOCATION:" + escapeICS(e.fields.location || ""),
-          ...(e.fields.completed === "true" ? ["STATUS:CONFIRMED"] : []),
-          "END:VEVENT",
-        ];
-      }),
+    ...calendarItems(entries).flatMap((e) => {
+      const time = e.fields.time;
+      const start = time
+        ? "DTSTART:" +
+          new Date(`${e.date}T${time}:00+08:00`)
+            .toISOString()
+            .replace(/[-:]/g, "")
+            .replace(/\.\d{3}/, "")
+        : "DTSTART;VALUE=DATE:" + e.date.replace(/-/g, "");
+      return [
+        "BEGIN:VEVENT",
+        `UID:${e.id}@skin-journal`,
+        `DTSTAMP:${timestamp}`,
+        start,
+        "SUMMARY:" + escapeICS(e.title),
+        // 療程只帶名稱、時間與地點，不把備註、費用和醫囑送進外部行事曆。
+        "DESCRIPTION:" + escapeICS(e.kind === "event" ? e.notes : ""),
+        "LOCATION:" +
+          escapeICS(
+            [e.fields.clinic, e.fields.location].filter(Boolean).join(" "),
+          ),
+        ...(e.fields.completed === "true" ? ["STATUS:CONFIRMED"] : []),
+        "END:VEVENT",
+      ];
+    }),
     "END:VCALENDAR",
     "",
   ]
@@ -256,7 +344,7 @@ export function validateEntries(input: unknown): Entry[] {
     if (e.fields.sourceUrl && !safeUrl(e.fields.sourceUrl))
       throw new Error("報告連結必須為有效的 http 或 https 網址。");
     if (e.fields.time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(e.fields.time))
-      throw new Error("日程時間格式錯誤。");
+      throw new Error("時間格式錯誤。");
     if (
       e.fields.cost &&
       (!Number.isFinite(Number(e.fields.cost)) || Number(e.fields.cost) < 0)

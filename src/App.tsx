@@ -16,7 +16,6 @@ import {
   Camera,
   Check,
   CheckCheck,
-  ChevronLeft,
   ChevronRight,
   CircleHelp,
   ClipboardList,
@@ -39,21 +38,23 @@ import {
 } from "lucide-react";
 import {
   calendarExport,
+  calendarItems,
   daysBetween,
   displayDate,
   download,
   fieldNames,
+  isPlanned,
   labels,
   MAX_BACKUP,
-  monthDays,
   newEntry,
   parseBackup,
   readAttachment,
   reportSummary,
   safeUrl,
-  shiftMonth,
   sorted,
   today,
+  treatmentFromEvent,
+  upsertEntry,
   validateEntries,
   type Dataset,
   type Entry,
@@ -66,6 +67,8 @@ import CloudAccount, { useAccount } from "./CloudAccount";
 import { loadCloud, saveCloud } from "./cloud";
 import { mergeEntries } from "./merge";
 import ReportReader from "./ReportReader";
+import Empty from "./Empty";
+import TreatmentCalendar, { type CalendarView } from "./TreatmentCalendar";
 
 type Page =
   | "overview"
@@ -81,7 +84,7 @@ const nav = [
   ["photos", "照片追蹤", Camera],
   ["reports", "檢測報告", FileText],
   ["care", "保養與諮詢", Droplets],
-  ["calendar", "行事曆", CalendarDays],
+  ["calendar", "療程行事曆", CalendarDays],
 ] as const;
 const kindIcons = {
   treatment: Sparkles,
@@ -97,7 +100,7 @@ const subtitles: Record<Page, string> = {
   photos: "用相同的角度，溫柔地觀察每一次變化。",
   reports: "原始資料、手動核對與整理摘要，放在一起。",
   care: "整理現在的保養，也為下一次諮詢做好準備。",
-  calendar: "把療程、回診與日常追蹤，安排進生活。",
+  calendar: "做過的療程與接下來的安排，用卡片或行事曆回顧。",
   settings: "掌握資料的保存方式，讓每一筆紀錄都安心。",
 };
 const allKinds: Kind[] = [
@@ -178,39 +181,6 @@ function Modal({
     </dialog>
   );
 }
-function Empty({
-  title,
-  text,
-  action,
-  onAction,
-  icon = "leaf",
-}: {
-  title: string;
-  text: string;
-  action?: string;
-  onAction?: () => void;
-  icon?: "leaf" | "calendar";
-}) {
-  return (
-    <div className="empty">
-      <div className="empty-icon">
-        {icon === "calendar" ? (
-          <CalendarDays size={28} strokeWidth={1.2} />
-        ) : (
-          <Leaf size={30} strokeWidth={1.2} />
-        )}
-      </div>
-      <h3>{title}</h3>
-      <p>{text}</p>
-      {action && (
-        <button className="button secondary" onClick={onAction}>
-          <Plus size={16} />
-          {action}
-        </button>
-      )}
-    </div>
-  );
-}
 function Field({
   label,
   children,
@@ -245,6 +215,13 @@ function Editor({
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
   const [preview, setPreview] = useState<Attachment | null>(null);
+  const titleListId = useId();
+  // 沿用同一個名稱，卡片才會算成同一個項目。
+  const treatmentTitles = [
+    ...new Set(
+      sorted(entries.filter((e) => e.kind === "treatment")).map((e) => e.title),
+    ),
+  ];
   const isNew = !entries.some((e) => e.id === initial.id);
   const dirty = JSON.stringify(entry) !== JSON.stringify(initial);
   useEffect(() => {
@@ -364,6 +341,7 @@ function Editor({
             <input
               required
               maxLength={150}
+              list={entry.kind === "treatment" ? titleListId : undefined}
               autoFocus
               value={entry.title}
               onChange={(e) => setEntry({ ...entry, title: e.target.value })}
@@ -378,6 +356,13 @@ function Editor({
                 }[entry.kind]
               }
             />
+            {entry.kind === "treatment" && (
+              <datalist id={titleListId}>
+                {treatmentTitles.map((title) => (
+                  <option key={title} value={title} />
+                ))}
+              </datalist>
+            )}
           </Field>
           <Field label={`${entry.kind === "routine" ? "開始日期" : "日期"} *`}>
             <input
@@ -411,10 +396,14 @@ function Editor({
           )}
           {entry.kind === "treatment" && (
             <>
+              <Field label="時間（台北時間，選填）">
+                {input("time", "time")}
+              </Field>
               <Field label="施作部位">
                 {input("area", "text", "例如：全臉")}
               </Field>
               <Field label="診所">{input("clinic")}</Field>
+              <Field label="地點">{input("location")}</Field>
               <Field label="醫師">{input("doctor")}</Field>
               <Field label="費用（NT$）">{input("cost", "number")}</Field>
               <Field label="醫囑與術後注意事項" full>
@@ -769,6 +758,9 @@ export default function App() {
   const [changed, setChanged] = useState(false);
   const [month, setMonth] = useState(today().slice(0, 7));
   const [selectedDate, setSelectedDate] = useState(today());
+  const [calendarView, setCalendarView] = useState<CalendarView>("cards");
+  // 正在由哪一筆「療程」日程建立療程紀錄。
+  const [sourceEvent, setSourceEvent] = useState("");
   const [compare, setCompare] = useState<[string, string]>(["", ""]);
   const importRef = useRef<HTMLInputElement>(null);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -778,21 +770,29 @@ export default function App() {
   const reports = sorted(entries.filter((e) => e.kind === "report"));
   const photos = sorted(entries.filter((e) => e.kind === "photo"));
   const routines = sorted(entries.filter((e) => e.kind === "routine"));
-  const events = entries
-    .filter((e) => e.kind === "event")
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        (a.fields.time || "").localeCompare(b.fields.time || ""),
-    );
-  const upcoming = events.filter(
-    (e) => e.date >= today() && e.fields.completed !== "true",
+  const upcoming = calendarItems(entries).filter((e) =>
+    e.kind === "treatment"
+      ? isPlanned(e)
+      : e.date >= today() && e.fields.completed !== "true",
   );
   const matches = (entry: Entry) =>
     [entry.title, entry.notes, ...Object.values(entry.fields)]
       .join(" ")
       .toLocaleLowerCase()
       .includes(query.toLocaleLowerCase());
+  const closeEditor = () => {
+    setEditor(null);
+    setSourceEvent("");
+  };
+  const selectDate = (date: string) => {
+    setMonth(date.slice(0, 7));
+    setSelectedDate(date);
+  };
+  const openCalendar = (view: CalendarView, date?: string) => {
+    if (date) selectDate(date);
+    setCalendarView(view);
+    setPage("calendar");
+  };
   const datasetRef = useRef(dataset);
   datasetRef.current = dataset;
   const editingRef = useRef(false);
@@ -803,7 +803,7 @@ export default function App() {
     setReady(false);
     setStorageError("");
     setDataset({ revision: 0, entries: [] });
-    setEditor(null);
+    closeEditor();
     setDetail(null);
     setPreview(null);
     setPendingImport(null);
@@ -913,8 +913,8 @@ export default function App() {
     setMenu(false);
   };
   const saveEntry = async (entry: Entry) => {
-    await commit([...entries.filter((e) => e.id !== entry.id), entry]);
-    setEditor(null);
+    await commit(upsertEntry(entries, entry, sourceEvent));
+    closeEditor();
     setToast(
       userId
         ? "紀錄與附件已儲存到私人雲端"
@@ -962,6 +962,17 @@ export default function App() {
       setToast(
         entry.fields.completed === "true" ? "已設為待追蹤" : "已完成這筆日程",
       );
+      if (
+        entry.fields.completed !== "true" &&
+        entry.fields.type === "療程" &&
+        !entry.treatmentId &&
+        window.confirm(
+          `「${entry.title}」已完成。要建立療程紀錄嗎？會帶入名稱、日期、時間與地點。`,
+        )
+      ) {
+        setSourceEvent(entry.id);
+        setEditor(treatmentFromEvent(entry));
+      }
     } catch (e) {
       setToast((e as Error).message);
     }
@@ -1035,11 +1046,17 @@ export default function App() {
             <strong>{e.date.slice(8)}</strong>
           </div>
           <div>
-            <span className="tag">{e.fields.type || "追蹤日程"}</span>
+            <span className="tag">
+              {e.kind === "treatment" ? "療程" : e.fields.type || "追蹤日程"}
+            </span>
             <h4>{e.title}</h4>
             <p>
-              {e.fields.time || "全天"}
-              {e.fields.location ? ` · ${e.fields.location}` : ""}
+              {[
+                e.fields.time || (e.kind === "event" ? "全天" : ""),
+                e.fields.clinic || e.fields.location,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
           <ChevronRight size={16} />
@@ -1292,8 +1309,8 @@ export default function App() {
                 {(
                   [
                     [
-                      "療程紀錄",
-                      treatments.length,
+                      "做過的療程",
+                      treatments.filter((e) => !isPlanned(e)).length,
                       "次",
                       Sparkles,
                       "treatment",
@@ -1320,16 +1337,11 @@ export default function App() {
                     className="stat-card"
                     key={title}
                     onClick={() =>
-                      setPage(
-                        (
-                          {
-                            treatment: "timeline",
-                            photo: "photos",
-                            report: "reports",
-                            event: "calendar",
-                          } as const
-                        )[kind],
-                      )
+                      kind === "treatment"
+                        ? openCalendar("cards")
+                        : kind === "event"
+                          ? openCalendar("calendar", upcoming[0]?.date)
+                          : setPage(kind === "photo" ? "photos" : "reports")
                     }
                   >
                     <div>
@@ -1387,7 +1399,7 @@ export default function App() {
                     </div>
                     <button
                       className="icon-button"
-                      onClick={() => setPage("calendar")}
+                      onClick={() => openCalendar("calendar")}
                       aria-label="查看行事曆"
                     >
                       <ArrowUpRight size={18} />
@@ -1797,172 +1809,25 @@ export default function App() {
             </>
           )}
           {page === "calendar" && (
-            <div className="calendar-layout">
-              <section className="panel calendar-panel">
-                <div className="panel-heading">
-                  <div className="month-title">
-                    <h3>
-                      {month.split("-")[0]} 年 {Number(month.split("-")[1])} 月
-                    </h3>
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        setMonth(today().slice(0, 7));
-                        setSelectedDate(today());
-                      }}
-                    >
-                      今天
-                    </button>
-                  </div>
-                  <div className="month-nav">
-                    <button
-                      className="icon-button"
-                      aria-label="上個月"
-                      disabled={month <= "1900-01"}
-                      onClick={() => setMonth(shiftMonth(month, -1))}
-                    >
-                      <ChevronLeft size={18} />
-                    </button>
-                    <button
-                      className="icon-button"
-                      aria-label="下個月"
-                      disabled={month >= "2200-12"}
-                      onClick={() => setMonth(shiftMonth(month, 1))}
-                    >
-                      <ChevronRight size={18} />
-                    </button>
-                  </div>
-                </div>
-                <div className="calendar-grid">
-                  {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
-                    <div key={d} className="weekday">
-                      {d}
-                    </div>
-                  ))}
-                  {monthDays(month).map((date, i) => (
-                    <button
-                      className={`calendar-day ${date === today() ? "is-today" : ""} ${date === selectedDate ? "selected" : ""}`}
-                      disabled={!date}
-                      key={date || `blank-${i}`}
-                      aria-label={date || "空白"}
-                      aria-pressed={date === selectedDate}
-                      onClick={() => setSelectedDate(date)}
-                    >
-                      {date && (
-                        <>
-                          <span>{Number(date.slice(8))}</span>
-                          <div className="day-events">
-                            {events
-                              .filter((e) => e.date === date)
-                              .slice(0, 2)
-                              .map((e) => (
-                                <span
-                                  key={e.id}
-                                  className={
-                                    e.fields.completed === "true" ? "done" : ""
-                                  }
-                                >
-                                  {e.title}
-                                </span>
-                              ))}
-                            {events.filter((e) => e.date === date).length >
-                              2 && (
-                              <small>
-                                還有{" "}
-                                {events.filter((e) => e.date === date).length -
-                                  2}{" "}
-                                項
-                              </small>
-                            )}
-                          </div>
-                        </>
-                      )}
-                    </button>
-                  ))}
-                </div>
-                <div className="calendar-legend">
-                  <span>
-                    <i />
-                    待追蹤
-                  </span>
-                  <span>
-                    <i className="done" />
-                    已完成
-                  </span>
-                  <span>時間皆為台北時間</span>
-                </div>
-              </section>
-              <section className="panel date-agenda">
-                <div className="panel-heading">
-                  <div>
-                    <span className="eyebrow">SELECTED DAY</span>
-                    <h3>{displayDate(selectedDate)}</h3>
-                  </div>
-                  <button
-                    className="icon-button"
-                    onClick={() => add("event", selectedDate)}
-                    aria-label="在所選日期新增日程"
-                  >
-                    <Plus size={19} />
-                  </button>
-                </div>
-                {events.filter((e) => e.date === selectedDate).length ? (
-                  <div className="agenda-list">
-                    {events
-                      .filter((e) => e.date === selectedDate)
-                      .map((e) => (
-                        <div
-                          key={e.id}
-                          className={`agenda-item ${e.fields.completed === "true" ? "completed" : ""}`}
-                        >
-                          <button
-                            className="complete-button"
-                            aria-label={`${e.fields.completed === "true" ? "取消完成" : "完成"} ${e.title}`}
-                            onClick={() => toggleEvent(e)}
-                          >
-                            {e.fields.completed === "true" && (
-                              <Check size={13} />
-                            )}
-                          </button>
-                          <button onClick={() => showEntry(e)}>
-                            <small>
-                              {e.fields.time || "全天"} ·{" "}
-                              {e.fields.type || "日程"}
-                            </small>
-                            <strong>{e.title}</strong>
-                            <span>{e.fields.location}</span>
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-                ) : (
-                  <Empty
-                    title="這一天，留點空白也很好"
-                    text="有需要追蹤的事，再慢慢安排。"
-                    icon="calendar"
-                    action="新增日程"
-                    onAction={() => add("event", selectedDate)}
-                  />
-                )}
-                <div className="calendar-export">
-                  <button
-                    className="text-button"
-                    disabled={!events.length}
-                    onClick={() =>
-                      download(
-                        calendarExport(events),
-                        `肌序日程-${today()}.ics`,
-                        "text/calendar;charset=utf-8",
-                      )
-                    }
-                  >
-                    <ArrowDownToLine size={16} />
-                    匯出全部日程 .ics
-                  </button>
-                  <p>可手動加入手機或電腦行事曆。網站不會主動發送通知。</p>
-                </div>
-              </section>
-            </div>
+            <TreatmentCalendar
+              entries={entries}
+              view={calendarView}
+              month={month}
+              selectedDate={selectedDate}
+              onView={setCalendarView}
+              onSelect={selectDate}
+              onMonth={setMonth}
+              onAdd={add}
+              onShow={showEntry}
+              onToggleEvent={toggleEvent}
+              onExport={() =>
+                download(
+                  calendarExport(entries),
+                  `肌序療程與日程-${today()}.ics`,
+                  "text/calendar;charset=utf-8",
+                )
+              }
+            />
           )}
           {page === "settings" && (
             <>
@@ -2097,7 +1962,7 @@ export default function App() {
           cloudMode={!!userId}
           initial={editor}
           entries={entries}
-          onClose={() => setEditor(null)}
+          onClose={closeEditor}
           onSave={saveEntry}
         />
       )}
@@ -2113,6 +1978,12 @@ export default function App() {
                 <span>
                   {detail.fields.time || "全天"} · 台北時間
                   {detail.fields.completed === "true" ? " · 已完成" : ""}
+                </span>
+              )}
+              {detail.kind === "treatment" && (
+                <span>
+                  {detail.fields.time ? `${detail.fields.time} · ` : ""}
+                  {isPlanned(detail) ? "已排定" : "已做過"}
                 </span>
               )}
             </div>
@@ -2278,6 +2149,19 @@ export default function App() {
               刪除
             </button>
             <span className="footer-spacer" />
+            {detail.kind === "treatment" &&
+              !(page === "calendar" && calendarView === "calendar") && (
+                <button
+                  className="button secondary"
+                  onClick={() => {
+                    openCalendar("calendar", detail.date);
+                    setDetail(null);
+                  }}
+                >
+                  <CalendarDays size={16} />
+                  在行事曆看
+                </button>
+              )}
             {detail.kind === "event" && (
               <button
                 className="button secondary"

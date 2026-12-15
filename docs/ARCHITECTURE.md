@@ -34,6 +34,12 @@ App 於登入帳號切換時清空畫面資料並讀取對應區。讀取或上�
 
 選檔成功顯示附件縮圖／預覽按鈕；讀取期間禁止保存。照片不可空附件，報告至少有附件、來源連結或手動指標。單檔仍驗證 MIME、檔頭、大小；React 文字渲染不使用 raw HTML。PDF 不是 iframe，沒有開放嵌入網站的例外，也不執行 PDF 內的 JavaScript。
 
+## 療程行事曆
+
+`TreatmentCalendar.tsx` 呈現卡片與行事曆兩種檢視，規則集中在 `model.ts`：`isPlanned` 以台北日期判斷已排定，`treatmentVisits` 編號，`treatmentItems` 計算項目次數，`calendarItems` 合併療程與日程並去除重複，`upsertEntry` 讓由日程建立的療程與原日程日期一致。行事曆、總覽的近期安排與 ICS 匯出都使用 `calendarItems`，沒有另存的同步資料。
+
+療程的 `fields` 新增 `time` 與 `location`。紀錄是 JSONB，所以不需要 migration；前端驗證會拒絕不認識的欄位，舊版頁面需重新整理才能讀取。
+
 ## 備份格式
 
 ```ts

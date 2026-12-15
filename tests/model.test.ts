@@ -146,7 +146,7 @@ describe("日期與行事曆", () => {
       fields: { time: "09:30" },
     });
     const full = record({ kind: "event", date: "2026-11-10" });
-    const out = calendarExport([timed, full, record()]);
+    const out = calendarExport([timed, full]);
     expect(out).toContain("DTSTART:20261109T013000Z");
     expect(out).toContain("DTSTART;VALUE=DATE:20261110");
     expect(out).toContain("SUMMARY:回診\\,諮詢\\;內容");
