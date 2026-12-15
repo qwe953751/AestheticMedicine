@@ -61,3 +61,4 @@ npm run preview
 - [0.2 Session 交接](docs/SESSION-2026-11-09.md)
 - [前次交接與網址歷史](docs/SESSION-2026-11-08.md)
 - [版本紀錄](CHANGELOG.md)
+- [AI Agent 規則與通用 Skill](AGENTS.md)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 導入通用 Skill — 2026-12-15
+
+- 比照 Outfit 專案，從 `qwe953751/Investment` 的 `Skill/`（commit `bd43202`）原樣導入 16 個通用 skill，放在 `.claude/skills/` 與 `.agents/skills/`。
+- 新增 `AGENTS.md`，說明來源、更新方式，以及本專案與通用 skill 不同的做法；`CLAUDE.md` 引用同一份內容。
+- 新增 Skill 契約測試，並將 Vitest 限定在 `tests/`，避免執行 skill 附檔的 `node:test` 測試而擋下發布。
+- 網站功能與資料格式沒有變動。
+
 ## 單檔 50 MB — 2026-11-09
 
 - 照片與報告的單檔上限由 8 MiB 提高至 50 MiB，選檔提示、備份驗證及私人 Storage bucket 同步調整。
