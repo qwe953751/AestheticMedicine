@@ -12,6 +12,7 @@
 | 搬移或備份舊資料 | [F07 將本機紀錄加入雲端](#f07-將本機紀錄加入雲端)、[F08 備份與還原](#f08-備份與還原) |
 | 整理醫囑和追蹤日程 | [F09 保養諮詢與行事曆](#f09-保養諮詢與行事曆) |
 | 核對正式站 | [F10 發佈與唯一網站入口](#f10-發佈與唯一網站入口) |
+| 記錄網站待辦或異常 | [F11 網站筆記](#f11-網站筆記) |
 
 ## F01 日常使用總流程
 
@@ -25,6 +26,7 @@ flowchart TD
     C --> E["加照片、看原始報告（F03／F04）"]:::user
     C --> F["看醫囑、安排回診（F09）"]:::user
     C --> G["資料與設定（F05／F07／F08）"]:::user
+    C --> I["記錄網站待辦或異常（F11）"]:::user
     D -.->|"可關聯同一療程"| E
     E -.->|"視需要安排追蹤"| F
     D -->|"新增或修改後儲存"| H["更新目前資料區（F06）"]:::system
@@ -249,3 +251,25 @@ flowchart TD
 ```
 
 正式入口為 [frank-aestheticmedicine.github.io](https://frank-aestheticmedicine.github.io/)。舊的 `/AestheticMedicine/`、`/AestheticMedicine-view/` 與 404 頁面各自提供空白頁。
+
+## F11 網站筆記
+
+2026-12-15 新增。筆記存在目前的瀏覽器，同一個瀏覽器的帳號共用，不會同步到雲端。換裝置時以備份移轉（F08）。
+
+```mermaid
+flowchart TD
+    A["開啟筆記"]:::user --> B{"選擇子頁籤"}:::warn
+    B --> C["網站維護：依類型、狀態或文字找筆記"]:::user
+    B --> D["異常紀錄：依狀態或文字找紀錄"]:::user
+    C --> E["新增或點選一筆，編輯內容"]:::user
+    D --> E
+    D --> F["匯出單筆 log"]:::user
+    E --> G["儲存或刪除"]:::user
+    G --> H{"開啟後被其他分頁改過？"}:::warn
+    H -->|"否"| I["更新清單，其他分頁同步顯示"]:::system
+    H -->|"是"| J["保留輸入內容，提示重新開啟"]:::warn
+    J --> E
+    classDef user fill:#E8F2EB,stroke:#246A60,color:#193A35
+    classDef system fill:#EFF2F2,stroke:#96A9A0,color:#193A35
+    classDef warn fill:#FFF1D8,stroke:#AF8438,color:#193A35
+```

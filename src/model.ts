@@ -1,3 +1,4 @@
+import { validateNotes } from "./notes";
 export type Kind =
   "treatment" | "photo" | "journal" | "report" | "routine" | "event";
 export type Attachment = {
@@ -463,11 +464,15 @@ export async function readAttachment(file: File): Promise<Attachment> {
     data,
   };
 }
+/** 加入筆記功能以前的備份沒有 notes，回傳 null 表示不更動現有筆記。 */
 export function parseBackup(text: string) {
   const value = JSON.parse(text);
   if (value?.app !== "skin-journal" || value?.version !== 1)
     throw new Error("不是支援的肌序備份檔（版本 1）。");
-  return validateEntries(value.entries);
+  return {
+    entries: validateEntries(value.entries),
+    notes: value.notes === undefined ? null : validateNotes(value.notes),
+  };
 }
 export function download(data: string, name: string, type: string) {
   const url = URL.createObjectURL(new Blob([data], { type }));

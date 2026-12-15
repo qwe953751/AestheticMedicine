@@ -27,6 +27,7 @@ import {
   Leaf,
   LockKeyhole,
   Menu,
+  NotebookPen,
   Plus,
   Search,
   Settings2,
@@ -61,7 +62,7 @@ import {
   type Attachment,
   type Kind,
 } from "./model";
-import { load, save } from "./storage";
+import { load, loadNotes, save, updateNotes } from "./storage";
 const AttachmentPreview = lazy(() => import("./AttachmentPreview"));
 import CloudAccount, { useAccount } from "./CloudAccount";
 import { loadCloud, saveCloud } from "./cloud";
@@ -69,6 +70,7 @@ import { mergeEntries } from "./merge";
 import ReportReader from "./ReportReader";
 import Empty from "./Empty";
 import TreatmentCalendar, { type CalendarView } from "./TreatmentCalendar";
+import NotesView from "./NotesView";
 
 type Page =
   | "overview"
@@ -77,6 +79,7 @@ type Page =
   | "reports"
   | "care"
   | "calendar"
+  | "notes"
   | "settings";
 const nav = [
   ["overview", "總覽", LayoutDashboard],
@@ -85,6 +88,7 @@ const nav = [
   ["reports", "檢測報告", FileText],
   ["care", "保養與諮詢", Droplets],
   ["calendar", "療程行事曆", CalendarDays],
+  ["notes", "筆記", NotebookPen],
 ] as const;
 const kindIcons = {
   treatment: Sparkles,
@@ -101,6 +105,7 @@ const subtitles: Record<Page, string> = {
   reports: "原始資料、手動核對與整理摘要，放在一起。",
   care: "整理現在的保養，也為下一次諮詢做好準備。",
   calendar: "做過的療程與接下來的安排，用卡片或行事曆回顧。",
+  notes: "記下網站要改的事，也留住每一次異常的經過。",
   settings: "掌握資料的保存方式，讓每一筆紀錄都安心。",
 };
 const allKinds: Kind[] = [
@@ -744,7 +749,17 @@ export default function App() {
   const [dataset, setDataset] = useState<Dataset>({ revision: 0, entries: [] });
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState("");
-  const [page, setPage] = useState<Page>("overview");
+  const [page, showPage] = useState<Page>("overview");
+  const notesDirty = useRef(false);
+  const setPage = (next: Page) => {
+    if (
+      next !== page &&
+      notesDirty.current &&
+      !window.confirm("筆記尚未儲存，確定離開？")
+    )
+      return;
+    showPage(next);
+  };
   const [mobile, setMobile] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -753,7 +768,9 @@ export default function App() {
   const [preview, setPreview] = useState<Attachment | null>(null);
   const [toast, setToast] = useState("");
   const [menu, setMenu] = useState(false);
-  const [pendingImport, setPendingImport] = useState<Entry[] | null>(null);
+  const [pendingImport, setPendingImport] = useState<ReturnType<
+    typeof parseBackup
+  > | null>(null);
   const [importing, setImporting] = useState(false);
   const [changed, setChanged] = useState(false);
   const [month, setMonth] = useState(today().slice(0, 7));
@@ -977,7 +994,14 @@ export default function App() {
       setToast((e as Error).message);
     }
   };
-  const exportData = () => {
+  const exportData = async () => {
+    let notes;
+    try {
+      notes = await loadNotes();
+    } catch (e) {
+      setToast(`沒有產生備份：${(e as Error).message}`);
+      return;
+    }
     download(
       JSON.stringify(
         {
@@ -985,6 +1009,7 @@ export default function App() {
           version: 1,
           exportedAt: new Date().toISOString(),
           entries,
+          notes,
         },
         null,
         2,
@@ -1176,37 +1201,43 @@ export default function App() {
               </h1>
               <p>{subtitles[page]}</p>
             </div>
-            <div className="add-wrapper">
-              <button
-                className="button primary"
-                disabled={!ready}
-                onClick={() => setMenu(!menu)}
-                aria-expanded={menu}
-              >
-                <Plus size={18} />
-                新增紀錄
-              </button>
-              {menu && (
-                <>
-                  <div
-                    className="menu-dismiss"
-                    onClick={() => setMenu(false)}
-                  />
-                  <div className="add-menu">
-                    {allKinds.map((k) => {
-                      const Icon = kindIcons[k];
-                      return (
-                        <button key={k} onClick={() => add(k)}>
-                          <Icon size={17} />
-                          {labels[k]}
-                          <Plus size={14} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
-            </div>
+            {page === "notes" ? (
+              <span className="notes-scope">
+                此瀏覽器內共用，不會同步到雲端
+              </span>
+            ) : (
+              <div className="add-wrapper">
+                <button
+                  className="button primary"
+                  disabled={!ready}
+                  onClick={() => setMenu(!menu)}
+                  aria-expanded={menu}
+                >
+                  <Plus size={18} />
+                  新增紀錄
+                </button>
+                {menu && (
+                  <>
+                    <div
+                      className="menu-dismiss"
+                      onClick={() => setMenu(false)}
+                    />
+                    <div className="add-menu">
+                      {allKinds.map((k) => {
+                        const Icon = kindIcons[k];
+                        return (
+                          <button key={k} onClick={() => add(k)}>
+                            <Icon size={17} />
+                            {labels[k]}
+                            <Plus size={14} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
           </div>
           {!ready && (
             <div
@@ -1829,6 +1860,12 @@ export default function App() {
               }
             />
           )}
+          {page === "notes" && (
+            <NotesView
+              author={user?.email?.split("@")[0] || "本機使用者"}
+              dirty={notesDirty}
+            />
+          )}
           {page === "settings" && (
             <>
               <CloudAccount
@@ -1883,6 +1920,10 @@ export default function App() {
                       <dd>{userId ? "已啟用（同帳號）" : "請先登入"}</dd>
                     </div>
                     <div>
+                      <dt>筆記</dt>
+                      <dd>只在此瀏覽器，不同步</dd>
+                    </div>
+                    <div>
                       <dt>AI／報告自動讀取</dt>
                       <dd>尚未支援</dd>
                     </div>
@@ -1899,8 +1940,8 @@ export default function App() {
                   </div>
                   <h3>備份與跨裝置移轉</h3>
                   <p>
-                    可將目前本機或登入帳號的紀錄與附件匯出為完整 JSON
-                    備份。檔案未加密，請存放在你信任的位置。登入後跨裝置不需手動移轉。
+                    可將目前本機或登入帳號的紀錄與附件，連同此瀏覽器的筆記，匯出為完整
+                    JSON 備份。檔案未加密，請存放在你信任的位置。登入後紀錄跨裝置不需手動移轉，筆記仍需以備份移轉。
                   </p>
                   <button
                     className="button primary"
@@ -1913,7 +1954,7 @@ export default function App() {
                   <hr />
                   <h4>匯入已有的備份</h4>
                   <p>
-                    匯入前會驗證內容並顯示筆數。確認後會取代目前資料區（登入時為雲端帳號，未登入時為本機）的全部紀錄，不會自動合併。
+                    匯入前會驗證內容並顯示筆數。確認後會取代目前資料區（登入時為雲端帳號，未登入時為本機）的全部紀錄。備份含筆記時，也會取代此瀏覽器的筆記。不會自動合併。
                   </p>
                   <button
                     className="button secondary"
@@ -1927,7 +1968,7 @@ export default function App() {
                   <h4>目前版本範圍</h4>
                   <p>
                     已提供療程、照片與整份 PDF
-                    預覽、膚況日誌、手動指標摘要、保養、日程、備份，以及私人帳號與跨裝置雲端讀寫。自動匯入、AI
+                    預覽、膚況日誌、手動指標摘要、保養、日程、網站筆記、備份，以及私人帳號與跨裝置雲端讀寫。自動匯入、AI
                     分析與推播提醒留待後續版本。
                   </p>
                 </section>
@@ -2188,16 +2229,29 @@ export default function App() {
           <div className="detail-content">
             <div className="notice">
               這會取代目前全部 {entries.length}{" "}
-              筆紀錄（登入時為雲端帳號資料），且無法復原。建議先匯出目前資料。
+              筆紀錄（登入時為雲端帳號資料）
+              {pendingImport.notes && "和此瀏覽器的全部筆記"}
+              ，且無法復原。建議先匯出目前資料。
             </div>
-            <h3>備份中有 {pendingImport.length} 筆紀錄</h3>
+            <h3>備份中有 {pendingImport.entries.length} 筆紀錄</h3>
             <dl className="import-counts">
               {allKinds.map((k) => (
                 <div key={k}>
                   <dt>{labels[k]}</dt>
-                  <dd>{pendingImport.filter((e) => e.kind === k).length} 筆</dd>
+                  <dd>
+                    {pendingImport.entries.filter((e) => e.kind === k).length}{" "}
+                    筆
+                  </dd>
                 </div>
               ))}
+              <div>
+                <dt>筆記</dt>
+                <dd>
+                  {pendingImport.notes
+                    ? `${pendingImport.notes.length} 筆`
+                    : "未包含，保留現有筆記"}
+                </dd>
+              </div>
             </dl>
             <button className="button secondary" onClick={exportData}>
               <ArrowDownToLine size={16} />
@@ -2218,8 +2272,18 @@ export default function App() {
               onClick={async () => {
                 setImporting(true);
                 try {
-                  await commit(pendingImport);
+                  const { entries: restored, notes } = pendingImport;
+                  await commit(restored);
                   setPendingImport(null);
+                  if (notes) {
+                    try {
+                      await updateNotes(() => notes);
+                    } catch (e) {
+                      throw new Error(
+                        `紀錄已匯入，但筆記沒有還原：${(e as Error).message}`,
+                      );
+                    }
+                  }
                   setToast(
                     userId ? "備份已匯入雲端帳號" : "備份已匯入此瀏覽器",
                   );

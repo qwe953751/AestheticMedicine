@@ -30,9 +30,9 @@ describe("資料完整性與備份", () => {
       fields: { sourceUrl: "https://example.com/report", device: "測試儀器" },
       metrics: [{ name: "水分", value: "40", unit: "%", scale: "0–100" }],
     });
-    expect(parseBackup(backup([t, r]))).toEqual([t, r]);
+    expect(parseBackup(backup([t, r])).entries).toEqual([t, r]);
   });
-  it("空備份可合法還原", () => expect(parseBackup(backup([]))).toEqual([]));
+  it("空備份可合法還原", () => expect(parseBackup(backup([])).entries).toEqual([]));
   it("拒絕重複 ID、遺失關聯及未知欄位", () => {
     const t = record();
     expect(() => validateEntries([t, t])).toThrow();
@@ -83,7 +83,7 @@ describe("資料完整性與備份", () => {
         },
       ],
     });
-    expect(parseBackup(backup([t]))).toEqual([t]);
+    expect(parseBackup(backup([t])).entries).toEqual([t]);
   });
   it("連結僅接受 HTTP(S)，拒絕執行碼與網址內的帳密", () => {
     expect(safeUrl("https://example.com/a")).toBe("https://example.com/a");

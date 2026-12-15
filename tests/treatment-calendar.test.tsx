@@ -148,7 +148,7 @@ describe("療程與行事曆同步", () => {
           }),
         ],
       });
-    expect(parseBackup(backup("19:00"))[0].fields).toEqual({
+    expect(parseBackup(backup("19:00")).entries[0].fields).toEqual({
       time: "19:00",
       location: "測試地址",
     });
