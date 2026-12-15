@@ -1,4 +1,5 @@
-// Run only with temporary synthetic users in the dedicated project. Credentials
+// Run only with temporary synthetic users in the shared project, approved in
+// skin_members first and deleted afterwards. Credentials
 // arrive as one JSON line over stdin; they are never printed or written to disk.
 import { createInterface } from "node:readline";
 import { createHash, randomUUID } from "node:crypto";
@@ -14,8 +15,8 @@ const fixture = await new Promise((resolve) =>
     resolve(JSON.parse(line));
   }),
 );
-const url = "https://jazinwkendlnctjnmwuf.supabase.co";
-const key = "sb_publishable_zD184654nCHPSumAfRdOMA_nyxqWhLw";
+const url = "https://nnypwnvxpktylkptdnzu.supabase.co";
+const key = "sb_publishable_VIXxl4cM3aV-brspV3DxGA_8uw9EJbG";
 const client = () =>
   createClient(url, key, {
     auth: {

@@ -7,7 +7,7 @@ React／TypeScript／Vite 靜態產出由組織 GitHub Pages 提供。唯一正�
 ## 資料分區
 
 - 未登入：`storage.ts` 使用 IndexedDB `skin-journal-v1` → `journal` → key `data`。完整 `{revision,entries}` 含附件 data URL，與前版備份相容。
-- 已登入：`cloud.ts` 讀寫獨立 Supabase AestheticMedicine 專案 `jazinwkendlnctjnmwuf`。資料表 `public.journal_states` 每位使用者一列，primary key `user_id`、revision、entries JSONB、updated_at。
+- 已登入：`cloud.ts` 讀寫 Supabase 專案 PersionProjects `nnypwnvxpktylkptdnzu`（與 Outfit 共用）。資料表 `public.journal_states` 每位使用者一列，primary key `user_id`、revision、entries JSONB、updated_at。
 - 雲端 JSON 只含紀錄 metadata，附件使用 `{id,name,type,size,path}`；原始位元組位於私人 `journal-files` bucket，路徑為 `<auth.uid()>/<SHA-256>`。載入以使用者 JWT 下載，校驗 hash 後還原 data URL，供現有 UI 與完整備份使用。
 - 筆記：不分登入狀態，都存在同一個 IndexedDB object store 的 key `notes`，與紀錄的 key `data` 分開寫入，不上傳雲端。
 - 雲端附件只在記憶體快取；不將雲端資料灌進未登入的本機 IndexedDB。登出清除記憶體快取。
@@ -15,11 +15,25 @@ React／TypeScript／Vite 靜態產出由組織 GitHub Pages 提供。唯一正�
 
 ## 認證與授權
 
-Supabase email/password 登入，保留信箱驗證。前端 publishable key 可公開，絕不使用 service role。Auth 的 Site URL 與 redirect allowlist 只有正式根網址。未開通自訂 SMTP；內建寄信服務有團隊信箱及寄送速率限制。
+Auth 和 Outfit 共用，以網域區分：肌序是「帳號@skinjournal.local」，Outfit 是「帳號@outfit.local」，同名也是不同帳號。`access.ts` 的 `loginEmail` 負責接上網域，輸入完整 email 時照原樣。前端 publishable key 可公開，絕不使用 service role。網站不提供註冊，也不更動共用專案的登入設定。
 
-RLS 使用 `(select auth.uid()) = user_id`，資料表授權只有 authenticated 的 select／insert／update；沒有 anon 權限。Storage select／insert／delete policies 同時檢查 bucket 與使用者路徑；bucket 非公開，附件不產生永久公開連結。檔案不可覆寫，變更內容取得新 hash。
+### 角色與狀態
 
-`save_journal(expected_revision,new_entries)` 為 security invoker，固定空 search_path，確認 uid 後以單次 insert 或 conditional update 比對 revision，版本不一致回 `PT409`／HTTP 409。沒有 security definer 或 user_metadata 授權。SQL metadata 限 2 MiB、5,000 筆；原始附件 50 MiB MIME 白名單在 bucket 限制，維持私人存取與既有 hash 路徑。前端單檔驗證同步限制 50 MiB，data URL 附件總量維持 100 MiB、JSON 匯入上限 110 MiB。大型附件解碼使用預先配置的 Uint8Array 避免 iterable 產生巨量暫存；單次網路請求 timeout 120 秒。
+`public.skin_members` 每個用過肌序的帳號一列：`role` 為 `owner`（最高權限）或 `member`，`status` 為 `pending`、`active` 或 `disabled`。沒有任何 API 角色能直接讀寫這張表，只能經過三個函式：
+
+| 函式 | 呼叫者 | 行為 |
+| --- | --- | --- |
+| `skin_my_access()` | 已登入 | 回傳自己的角色與狀態；第一次呼叫時建立待核准的一列 |
+| `skin_list_members()` | 使用中的 owner | 帳號、角色、狀態、紀錄筆數與最近儲存時間，不含內容 |
+| `skin_update_member(target,new_role,new_status)` | 使用中的 owner | 變更別人的角色與狀態。不能改自己，所以至少保留一位 owner |
+
+public 的函式是 security invoker，實際檢查在不對外的 `skin_private` schema 內以 security definer 執行。`skin_private.grant_owner` 只供資料庫管理者設定第一位 owner。沒有在共用的 `auth.users` 加觸發器，其他專案的帳號不會自動加入。
+
+`App.tsx` 每次讀取雲端前先呼叫 `skin_my_access()`，所以核准、停用與改角色在開頁、回到前景或 30 秒內反映到畫面。畫面隱藏只是提示，限制由 RLS 執行。
+
+RLS 要求 `(select auth.uid()) = user_id` 而且 `skin_private.is_active()`，資料表授權只有 authenticated 的 select／insert／update；沒有 anon 權限。Storage select／insert／delete policies 同時檢查 bucket、使用者路徑與帳號狀態；bucket 非公開，附件不產生永久公開連結。檔案不可覆寫，變更內容取得新 hash。
+
+`save_journal(expected_revision,new_entries)` 為 security invoker，固定空 search_path，確認 uid 後以單次 insert 或 conditional update 比對 revision，版本不一致回 `PT409`／HTTP 409。授權不使用 user_metadata。SQL metadata 限 2 MiB、5,000 筆；原始附件 50 MiB MIME 白名單在 bucket 限制，維持私人存取與既有 hash 路徑。前端單檔驗證同步限制 50 MiB，data URL 附件總量維持 100 MiB、JSON 匯入上限 110 MiB。大型附件解碼使用預先配置的 Uint8Array 避免 iterable 產生巨量暫存；單次網路請求 timeout 120 秒。
 
 移除紀錄不立即回收已無參照的私人物件，以免並行裝置／失敗保存誤刪共用 hash。後端垃圾回收仍待實作；資料表不再引用的檔案仍私人，不能聲稱立即實體刪除。
 
@@ -78,6 +92,6 @@ type Entry = {
 
 ## 驗證與部署
 
-`npm test`：模型、本機 transaction、筆記規則與備份往返、入口限制、雲端傳輸／hash／衝突／合併單元測試。`tests/sql/cloud-rls.sql` 在新專案確認真實授權並 rollback；`verify-cloud-live.mjs` 使用獨立合成登入連線驗證私檔 round trip、跨帳號與匿名拒絕，完成後清理檔案、登出並移除測試使用者。
+`npm test`：模型、本機 transaction、筆記規則與備份往返、帳號權限、入口限制、雲端傳輸／hash／衝突／合併單元測試。`tests/sql/cloud-rls.sql` 與 `tests/sql/member-access.sql` 在實際資料庫確認授權並 rollback；`verify-cloud-live.mjs` 使用獨立合成登入連線驗證私檔 round trip、跨帳號與匿名拒絕，完成後清理檔案、登出並移除測試使用者。
 
-資料庫 migrations 以 Supabase MCP 已實際套用；Pages CI 僅發佈前端，不會自動對任意資料庫套 migration。未變更 Investment 資料庫。所有機密、私人照片及測試密碼都不進 Git。
+資料庫 migrations 已在 2026-12-15 全部套用到 PersionProjects，當時沒有寫入 Supabase 的 migration 紀錄表，以本 repo 的檔案為準；Pages CI 僅發佈前端，不會自動對任意資料庫套 migration。未變更 Investment 資料庫。所有機密、私人照片及測試密碼都不進 Git。

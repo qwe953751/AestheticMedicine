@@ -35,6 +35,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  Users,
   X,
 } from "lucide-react";
 import {
@@ -66,6 +67,14 @@ import { load, loadNotes, save, updateNotes } from "./storage";
 const AttachmentPreview = lazy(() => import("./AttachmentPreview"));
 import CloudAccount, { useAccount } from "./CloudAccount";
 import { loadCloud, saveCloud } from "./cloud";
+import {
+  AccessError,
+  loadAccess,
+  roleLabels,
+  statusLabels,
+  type Access,
+} from "./access";
+import Members from "./Members";
 import { mergeEntries } from "./merge";
 import ReportReader from "./ReportReader";
 import Empty from "./Empty";
@@ -80,6 +89,7 @@ type Page =
   | "care"
   | "calendar"
   | "notes"
+  | "members"
   | "settings";
 const nav = [
   ["overview", "總覽", LayoutDashboard],
@@ -90,6 +100,12 @@ const nav = [
   ["calendar", "療程行事曆", CalendarDays],
   ["notes", "筆記", NotebookPen],
 ] as const;
+const pageTitle = (page: Page) =>
+  page === "settings"
+    ? "資料與設定"
+    : page === "members"
+      ? "使用者管理"
+      : nav.find((n) => n[0] === page)?.[1];
 const kindIcons = {
   treatment: Sparkles,
   photo: Camera,
@@ -106,6 +122,7 @@ const subtitles: Record<Page, string> = {
   care: "整理現在的保養，也為下一次諮詢做好準備。",
   calendar: "做過的療程與接下來的安排，用卡片或行事曆回顧。",
   notes: "記下網站要改的事，也留住每一次異常的經過。",
+  members: "核准新帳號，管理每個人的權限。",
   settings: "掌握資料的保存方式，讓每一筆紀錄都安心。",
 };
 const allKinds: Kind[] = [
@@ -749,6 +766,8 @@ export default function App() {
   const [dataset, setDataset] = useState<Dataset>({ revision: 0, entries: [] });
   const [ready, setReady] = useState(false);
   const [storageError, setStorageError] = useState("");
+  const [access, setAccess] = useState<Access | null>(null);
+  const isOwner = access?.role === "owner" && access.status === "active";
   const [page, showPage] = useState<Page>("overview");
   const notesDirty = useRef(false);
   const setPage = (next: Page) => {
@@ -814,6 +833,22 @@ export default function App() {
   datasetRef.current = dataset;
   const editingRef = useRef(false);
   editingRef.current = Boolean(editor || detail || pendingImport);
+  // 每次讀取雲端前先確認帳號狀態，核准、停用或改權限後不必重新登入。
+  const read = async () => {
+    if (!userId) return load();
+    const next = await loadAccess();
+    if (activeUser.current !== userId) throw new Error("帳號已切換。");
+    setAccess(next);
+    if (next.status !== "active") throw new AccessError(next.status);
+    return loadCloud(userId);
+  };
+  const showReadError = (e: unknown, prefix = "") => {
+    if (e instanceof AccessError) {
+      setDataset({ revision: 0, entries: [] });
+      setReady(false);
+      setStorageError(e.message);
+    } else setStorageError(prefix + (e as Error).message);
+  };
   useEffect(() => {
     if (!authReady) return;
     let live = true;
@@ -824,7 +859,7 @@ export default function App() {
     setDetail(null);
     setPreview(null);
     setPendingImport(null);
-    const read = () => (userId ? loadCloud(userId) : load());
+    setAccess(null);
     void read()
       .then((d) => {
         if (live) {
@@ -833,7 +868,7 @@ export default function App() {
         }
       })
       .catch((e) => {
-        if (live) setStorageError(e.message);
+        if (live) showReadError(e);
       });
     const refresh = async () => {
       if (!live || editingRef.current || saving.current) return;
@@ -853,8 +888,7 @@ export default function App() {
           setReady(true);
         }
       } catch (e) {
-        if (live)
-          setStorageError(`同步失敗，請重新載入。${(e as Error).message}`);
+        if (live) showReadError(e, "同步失敗，請重新載入。");
       }
     };
     const visibility = () => {
@@ -881,7 +915,7 @@ export default function App() {
     if (saving.current || editingRef.current) return;
     setReady(false);
     try {
-      const d = userId ? await loadCloud(userId) : await load();
+      const d = await read();
       if (activeUser.current === userId) {
         setDataset(d);
         setReady(true);
@@ -889,9 +923,12 @@ export default function App() {
         setChanged(false);
       }
     } catch (e) {
-      setStorageError((e as Error).message);
+      if (activeUser.current === userId) showReadError(e);
     }
   };
+  useEffect(() => {
+    if (page === "members" && !isOwner) setPage("overview");
+  }, [page, isOwner]);
   useEffect(() => {
     setMenu(false);
     setMobile(false);
@@ -1123,6 +1160,16 @@ export default function App() {
               {page === key && <span className="active-dot" />}
             </button>
           ))}
+          {isOwner && (
+            <button
+              className={page === "members" ? "active" : ""}
+              onClick={() => setPage("members")}
+            >
+              <Users size={19} strokeWidth={1.5} />
+              使用者管理
+              {page === "members" && <span className="active-dot" />}
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="backup-prompt">
@@ -1166,21 +1213,24 @@ export default function App() {
             </button>
             <span>我的肌膚空間</span>
             <ChevronRight size={13} />
-            <strong>
-              {page === "settings"
-                ? "資料與設定"
-                : nav.find((n) => n[0] === page)?.[1]}
-            </strong>
+            <strong>{pageTitle(page)}</strong>
           </div>
           <div className="topbar-right">
             <span className="local-badge">
               <LockKeyhole size={13} />
               <button onClick={() => setPage("settings")}>
-                {userId ? "已登入 · 雲端同步" : "登入跨裝置同步"}
+                {access?.name
+                  ? `${access.name} · ${access.status === "active" ? roleLabels[access.role] : statusLabels[access.status]}`
+                  : userId
+                    ? "已登入"
+                    : "登入跨裝置同步"}
               </button>
             </span>
-            <div className="avatar" aria-label="個人空間">
-              私
+            <div
+              className={`avatar ${isOwner ? "owner" : ""}`}
+              aria-label="個人空間"
+            >
+              {access?.name.slice(0, 1).toUpperCase() || "私"}
             </div>
           </div>
         </header>
@@ -1192,20 +1242,14 @@ export default function App() {
                   ? "A LITTLE CARE, EVERY DAY"
                   : "YOUR SKIN, YOUR STORY"}
               </span>
-              <h1>
-                {page === "overview"
-                  ? "我的肌膚日常"
-                  : page === "settings"
-                    ? "資料與設定"
-                    : nav.find((n) => n[0] === page)?.[1]}
-              </h1>
+              <h1>{page === "overview" ? "我的肌膚日常" : pageTitle(page)}</h1>
               <p>{subtitles[page]}</p>
             </div>
             {page === "notes" ? (
               <span className="notes-scope">
                 此瀏覽器內共用，不會同步到雲端
               </span>
-            ) : (
+            ) : page === "members" ? null : (
               <div className="add-wrapper">
                 <button
                   className="button primary"
@@ -1241,7 +1285,11 @@ export default function App() {
           </div>
           {!ready && (
             <div
-              className={storageError ? "error-box" : "notice"}
+              className={
+                storageError && access?.status !== "pending"
+                  ? "error-box"
+                  : "notice"
+              }
               role={storageError ? "alert" : "status"}
             >
               {storageError || "正在開啟你的肌膚日誌…"}
@@ -1263,7 +1311,7 @@ export default function App() {
                 disabled={!!editor}
                 onClick={async () => {
                   try {
-                    setDataset(userId ? await loadCloud(userId) : await load());
+                    setDataset(await read());
                     setChanged(false);
                   } catch (e) {
                     setToast((e as Error).message);
@@ -1866,10 +1914,14 @@ export default function App() {
               dirty={notesDirty}
             />
           )}
+          {page === "members" && isOwner && userId && (
+            <Members userId={userId} />
+          )}
           {page === "settings" && (
             <>
               <CloudAccount
                 user={user}
+                access={access}
                 busy={(!ready && !storageError) || !!editor || importing}
                 onRefresh={() => void refreshCloud()}
                 onMigrate={async () => {
@@ -1941,7 +1993,8 @@ export default function App() {
                   <h3>備份與跨裝置移轉</h3>
                   <p>
                     可將目前本機或登入帳號的紀錄與附件，連同此瀏覽器的筆記，匯出為完整
-                    JSON 備份。檔案未加密，請存放在你信任的位置。登入後紀錄跨裝置不需手動移轉，筆記仍需以備份移轉。
+                    JSON
+                    備份。檔案未加密，請存放在你信任的位置。登入後紀錄跨裝置不需手動移轉，筆記仍需以備份移轉。
                   </p>
                   <button
                     className="button primary"
@@ -2228,8 +2281,7 @@ export default function App() {
         <Modal title="確認匯入備份" onClose={() => setPendingImport(null)}>
           <div className="detail-content">
             <div className="notice">
-              這會取代目前全部 {entries.length}{" "}
-              筆紀錄（登入時為雲端帳號資料）
+              這會取代目前全部 {entries.length} 筆紀錄（登入時為雲端帳號資料）
               {pendingImport.notes && "和此瀏覽器的全部筆記"}
               ，且無法復原。建議先匯出目前資料。
             </div>

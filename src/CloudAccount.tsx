@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import {
+  accountName,
+  cloudMessage,
+  loginEmail,
+  roleLabels,
+  statusLabels,
+  type Access,
+} from "./access";
 import { clearCloudMemory, cloud } from "./cloud";
 export function useAccount() {
   const [user, setUser] = useState<User | null>(null);
@@ -38,41 +46,33 @@ export function useAccount() {
 }
 export default function CloudAccount({
   user,
+  access,
   busy,
   onRefresh,
   onMigrate,
 }: {
   user: User | null;
+  access: Access | null;
   busy: boolean;
   onRefresh: () => void;
   onMigrate: () => Promise<void>;
 }) {
-  const [email, setEmail] = useState("");
+  const [account, setAccount] = useState("");
   const [password, setPassword] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [message, setMessage] = useState("");
-  async function submit(action: "login" | "register") {
+  async function submit() {
     setWaiting(true);
     setMessage("");
     try {
-      const { data, error } =
-        action === "login"
-          ? await cloud.auth.signInWithPassword({ email, password })
-          : await cloud.auth.signUp({
-              email,
-              password,
-              options: {
-                emailRedirectTo: "https://frank-aestheticmedicine.github.io/",
-              },
-            });
+      const { error } = await cloud.auth.signInWithPassword({
+        email: loginEmail(account),
+        password,
+      });
       if (error) throw error;
-      if (!data.session)
-        setMessage(
-          "請開啟驗證郵件確認信箱，再回到網站登入。若未收到，請查看垃圾郵件或稍後重試。",
-        );
       setPassword("");
     } catch (e) {
-      setMessage((e as Error).message);
+      setMessage(cloudMessage((e as Error).message));
     } finally {
       setWaiting(false);
     }
@@ -83,8 +83,14 @@ export default function CloudAccount({
       {user ? (
         <>
           <p>
-            目前帳號：{user.email}
+            目前帳號：{accountName(user.email || "")}
             <br />
+            {access && (
+              <>
+                權限：{roleLabels[access.role]} · {statusLabels[access.status]}
+                <br />
+              </>
+            )}
             紀錄與附件儲存在私人雲端空間。同帳號登入手機、電腦即可讀取；開啟頁面或回到前景時自動檢查更新。
           </p>
           <div className="cloud-actions">
@@ -97,7 +103,7 @@ export default function CloudAccount({
             </button>
             <button
               className="button secondary"
-              disabled={busy || waiting}
+              disabled={busy || waiting || access?.status !== "active"}
               onClick={async () => {
                 setWaiting(true);
                 try {
@@ -134,28 +140,28 @@ export default function CloudAccount({
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void submit("login");
+            void submit();
           }}
         >
           <p>
-            登入後才會上傳雲端；未登入的紀錄仍僅存在此瀏覽器。新帳號請先註冊並完成信箱驗證。目前內建寄信服務僅支援專案管理者信箱；其他信箱需先設定寄信服務。
+            輸入肌序的帳號與密碼。登入後才會上傳雲端；未登入的紀錄仍僅存在此瀏覽器。新帳號要先由最高權限使用者核准。
           </p>
           <label className="field">
-            <span>電子郵件</span>
+            <span>帳號</span>
             <input
-              type="email"
               autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={account}
+              onChange={(e) => setAccount(e.target.value)}
             />
           </label>
           <label className="field">
-            <span>密碼（至少 12 字元）</span>
+            <span>密碼</span>
             <input
               type="password"
               autoComplete="current-password"
-              minLength={12}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -164,14 +170,6 @@ export default function CloudAccount({
           <div className="cloud-actions">
             <button className="button primary" disabled={waiting || busy}>
               {waiting ? "處理中…" : "登入"}
-            </button>
-            <button
-              type="button"
-              className="button secondary"
-              disabled={waiting || busy || !email || password.length < 12}
-              onClick={() => submit("register")}
-            >
-              建立帳號
             </button>
           </div>
         </form>

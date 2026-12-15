@@ -5,10 +5,14 @@ import {
   type Dataset,
   type Entry,
 } from "./model";
+// Shared "PersionProjects" database; this site only uses journal_* and skin_*.
 // Public browser configuration. RLS and private Storage enforce all access.
+// VITE_SUPABASE_* points a local dev server at another backend.
 export const cloud = createClient(
-  "https://jazinwkendlnctjnmwuf.supabase.co",
-  "sb_publishable_zD184654nCHPSumAfRdOMA_nyxqWhLw",
+  import.meta.env.VITE_SUPABASE_URL ||
+    "https://nnypwnvxpktylkptdnzu.supabase.co",
+  import.meta.env.VITE_SUPABASE_KEY ||
+    "sb_publishable_VIXxl4cM3aV-brspV3DxGA_8uw9EJbG",
   {
     global: {
       fetch: (input, init) =>

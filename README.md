@@ -11,7 +11,8 @@
 - PDF 報告可以在網站內閱讀全部頁面、捲動與縮放；支援密碼 PDF 的當次解鎖，密碼不保存。圖片型報告可放大檢視。沒有附件、連結或指標的空報告不能儲存。
 - 報告詳細頁優先直接顯示 PDF／圖片原文；舊有 0 附件紀錄會明確提示缺少原檔，可在同一視窗「上傳原始報告並閱讀」，成功保存後立即開啟。無資料的空摘要不再顯示；有手動指標或備註時，摘要收合並標示非原文。
 - 手動核對檢測指標、單位、量尺、儀器及版本，產生並下載摘要。PDF 預覽不等於 OCR 或 AI 分析，外部連結仍只保存來源。
-- 私人雲端帳號：到「資料與設定」註冊、驗證信箱並登入；手機與電腦登入同一帳號即可讀取相同紀錄及附件。
+- 私人雲端帳號：到「資料與設定」用肌序的帳號與密碼登入；手機與電腦登入同一帳號即可讀取相同紀錄及附件。第一次登入肌序的帳號要先由最高權限使用者核准。
+- 使用者管理：最高權限使用者可以核准、停用、恢復帳號及變更角色，只看得到別人的紀錄筆數，看不到內容與附件。
 - 登入後的保存直接寫入雲端，讀取失敗或網路中斷會提示，不會偷偷改存本機。開啟頁面、回到前景或每 30 秒檢查更新；編輯／檢視對話框開啟時暫停自動取代資料，避免覆蓋。
 - 未登入仍可使用本機 IndexedDB。登入不會自動上傳或覆蓋舊資料；請在「資料與設定」點「將此瀏覽器舊資料加入雲端」。遇相同 ID 的不同版本會停止，需先備份確認。
 - 全量 JSON 備份含附件，也包含此瀏覽器的筆記。登入時匯入取代目前雲端帳號，未登入時取代本機；匯入前有確認，不會自動合併。備份含筆記時會一併取代此瀏覽器的筆記；加入筆記功能以前的備份沒有筆記，匯入時保留現有筆記。
@@ -21,10 +22,11 @@
 
 ## 雲端與隱私
 
-使用者同意在 Frank 組織建立獨立 Supabase「AestheticMedicine」專案，建立時報價每月 US$0，未變更既有 Investment 專案。免費方案仍有容量、流量與寄信限制；未開通付費 SMTP。
+2026-12-15 起使用 Supabase 專案 PersionProjects（`nnypwnvxpktylkptdnzu`），與 Outfit 共用資料庫及免費方案的容量與流量，帳號各自獨立。原本的獨立專案已不存在。Investment 是另一個專案，不可變更。
 
-- 使用電子郵件及密碼登入，註冊保留信箱驗證。目前 Supabase 內建寄信服務僅寄至專案團隊授權信箱，一般對外註冊須先配置自訂 SMTP。正式驗證返回網址只設定 `https://frank-aestheticmedicine.github.io/`。
-- `journal_states` 啟用 RLS，只允許本人讀寫；私人 Storage `journal-files` 同樣按帳號隔離。附件沒有永久公開網址，使用登入授權下載。
+- 肌序的帳號在 Supabase Auth 是「帳號@skinjournal.local」，和 Outfit 的同名帳號是兩個帳號，密碼互不影響。網站不提供註冊；由管理者在 Supabase Dashboard 的 Authentication 建立並設為已驗證。刪除帳號會一併刪除其雲端紀錄。
+- 角色與狀態存在 `skin_members`，待核准或已停用的帳號讀寫不到任何雲端資料。
+- `journal_states` 啟用 RLS，只允許使用中的帳號讀寫自己的資料；私人 Storage `journal-files` 同樣按帳號隔離。附件沒有永久公開網址，使用登入授權下載。
 - 前端只有 publishable key，不含 service-role key、資料庫密碼或管理金鑰。個人紀錄不進 Git repository。
 - 不同裝置的舊版本寫入以 revision 比對拒絕，提示重新載入；不靜默覆蓋。
 - 筆記只存在瀏覽器，登出後仍看得到，同一個瀏覽器的其他使用者也能讀取。請勿在筆記填寫密碼或病歷。
@@ -53,7 +55,13 @@ npm run preview
 
 推送來源 `main` 後，GitHub Actions 跑測試與 build，再以既有專用 deploy key，透過 `scripts/publish-pages.sh` 將 `dist/` 發佈到 `frank-AestheticMedicine/frank-aestheticmedicine.github.io` 的 `gh-pages`。舊來源站與 AestheticMedicine-view 都保持完全空白，沒有 iframe、轉址或備份移轉入口。
 
-`supabase/migrations/` 保存已套用的資料表、權限、RPC 與附件限制。後續用新增 migration 記錄變更。資料庫隔離驗證見 `tests/sql/cloud-rls.sql`，使用合成使用者並 rollback。`scripts/verify-cloud-live.mjs` 只供專用合成帳號的實際連線驗證，使用隱藏 stdin 提供憑證並避免將其留在檔案或 CI log。
+`supabase/migrations/` 保存已套用的資料表、權限、RPC 與附件限制。後續用新增 migration 記錄變更。資料庫隔離與帳號權限驗證見 `tests/sql/cloud-rls.sql`、`tests/sql/member-access.sql`，使用合成使用者並 rollback。
+
+設定第一位最高權限使用者：建立帳號後，由資料庫管理者執行 `select skin_private.grant_owner('帳號@skinjournal.local', '顯示名稱');`。之後的帳號在網站的「使用者管理」核准。
+
+本機要改接其他後端時，在 `.env.development.local`（不進 Git）設定 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_KEY`。
+
+`scripts/verify-cloud-live.mjs` 只供專用合成帳號的實際連線驗證，使用隱藏 stdin 提供憑證並避免將其留在檔案或 CI log。
 
 ## 文件
 
