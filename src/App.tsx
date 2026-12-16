@@ -927,7 +927,9 @@ export default function App() {
     }
   };
   useEffect(() => {
-    if (page === "members" && !isOwner) setPage("overview");
+    // 權限被收回時直接離開，不詢問未儲存的筆記。
+    if ((page === "members" || page === "notes") && !isOwner)
+      showPage("overview");
   }, [page, isOwner]);
   useEffect(() => {
     setMenu(false);
@@ -1032,9 +1034,10 @@ export default function App() {
     }
   };
   const exportData = async () => {
+    // 筆記只給最高權限；其他人的備份不帶筆記，避免從檔案看到內容。
     let notes;
     try {
-      notes = await loadNotes();
+      if (isOwner) notes = await loadNotes();
     } catch (e) {
       setToast(`沒有產生備份：${(e as Error).message}`);
       return;
@@ -1062,7 +1065,8 @@ export default function App() {
     try {
       if (file.size > MAX_BACKUP * 1.1)
         throw new Error("備份檔超過 110 MB 上限。");
-      setPendingImport(parseBackup(await file.text()));
+      const backup = parseBackup(await file.text());
+      setPendingImport(isOwner ? backup : { ...backup, notes: null });
     } catch (e) {
       setToast(`無法匯入：${(e as Error).message}`);
     } finally {
@@ -1149,17 +1153,19 @@ export default function App() {
         </a>
         <span className="sidebar-label">MY PERSONAL SPACE</span>
         <nav aria-label="主要導覽">
-          {nav.map(([key, label, Icon]) => (
-            <button
-              key={key}
-              className={page === key ? "active" : ""}
-              onClick={() => setPage(key)}
-            >
-              <Icon size={19} strokeWidth={1.5} />
-              {label}
-              {page === key && <span className="active-dot" />}
-            </button>
-          ))}
+          {nav
+            .filter(([key]) => key !== "notes" || isOwner)
+            .map(([key, label, Icon]) => (
+              <button
+                key={key}
+                className={page === key ? "active" : ""}
+                onClick={() => setPage(key)}
+              >
+                <Icon size={19} strokeWidth={1.5} />
+                {label}
+                {page === key && <span className="active-dot" />}
+              </button>
+            ))}
           {isOwner && (
             <button
               className={page === "members" ? "active" : ""}
@@ -1908,7 +1914,7 @@ export default function App() {
               }
             />
           )}
-          {page === "notes" && (
+          {page === "notes" && isOwner && (
             <NotesView
               author={user?.email?.split("@")[0] || "本機使用者"}
               dirty={notesDirty}
@@ -1971,10 +1977,12 @@ export default function App() {
                       <dt>跨裝置同步</dt>
                       <dd>{userId ? "已啟用（同帳號）" : "請先登入"}</dd>
                     </div>
-                    <div>
-                      <dt>筆記</dt>
-                      <dd>只在此瀏覽器，不同步</dd>
-                    </div>
+                    {isOwner && (
+                      <div>
+                        <dt>筆記</dt>
+                        <dd>只在此瀏覽器，不同步</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>AI／報告自動讀取</dt>
                       <dd>尚未支援</dd>
@@ -1992,9 +2000,11 @@ export default function App() {
                   </div>
                   <h3>備份與跨裝置移轉</h3>
                   <p>
-                    可將目前本機或登入帳號的紀錄與附件，連同此瀏覽器的筆記，匯出為完整
+                    可將目前本機或登入帳號的紀錄與附件
+                    {isOwner && "，連同此瀏覽器的筆記"}，匯出為完整
                     JSON
-                    備份。檔案未加密，請存放在你信任的位置。登入後紀錄跨裝置不需手動移轉，筆記仍需以備份移轉。
+                    備份。檔案未加密，請存放在你信任的位置。登入後紀錄跨裝置不需手動移轉
+                    {isOwner && "，筆記仍需以備份移轉"}。
                   </p>
                   <button
                     className="button primary"
@@ -2007,7 +2017,9 @@ export default function App() {
                   <hr />
                   <h4>匯入已有的備份</h4>
                   <p>
-                    匯入前會驗證內容並顯示筆數。確認後會取代目前資料區（登入時為雲端帳號，未登入時為本機）的全部紀錄。備份含筆記時，也會取代此瀏覽器的筆記。不會自動合併。
+                    匯入前會驗證內容並顯示筆數。確認後會取代目前資料區（登入時為雲端帳號，未登入時為本機）的全部紀錄。
+                    {isOwner && "備份含筆記時，也會取代此瀏覽器的筆記。"}
+                    不會自動合併。
                   </p>
                   <button
                     className="button secondary"
@@ -2021,7 +2033,7 @@ export default function App() {
                   <h4>目前版本範圍</h4>
                   <p>
                     已提供療程、照片與整份 PDF
-                    預覽、膚況日誌、手動指標摘要、保養、日程、網站筆記、備份，以及私人帳號與跨裝置雲端讀寫。自動匯入、AI
+                    預覽、膚況日誌、手動指標摘要、保養、日程、備份，以及私人帳號與跨裝置雲端讀寫。自動匯入、AI
                     分析與推播提醒留待後續版本。
                   </p>
                 </section>
@@ -2296,14 +2308,16 @@ export default function App() {
                   </dd>
                 </div>
               ))}
-              <div>
-                <dt>筆記</dt>
-                <dd>
-                  {pendingImport.notes
-                    ? `${pendingImport.notes.length} 筆`
-                    : "未包含，保留現有筆記"}
-                </dd>
-              </div>
+              {isOwner && (
+                <div>
+                  <dt>筆記</dt>
+                  <dd>
+                    {pendingImport.notes
+                      ? `${pendingImport.notes.length} 筆`
+                      : "未包含，保留現有筆記"}
+                  </dd>
+                </div>
+              )}
             </dl>
             <button className="button secondary" onClick={exportData}>
               <ArrowDownToLine size={16} />
@@ -2327,7 +2341,7 @@ export default function App() {
                   const { entries: restored, notes } = pendingImport;
                   await commit(restored);
                   setPendingImport(null);
-                  if (notes) {
+                  if (notes && isOwner) {
                     try {
                       await updateNotes(() => notes);
                     } catch (e) {

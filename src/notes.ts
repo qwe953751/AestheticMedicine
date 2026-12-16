@@ -90,6 +90,12 @@ function nextId(notes: SiteNote[]) {
   return `NOTE-${String(max + 1).padStart(4, "0")}`;
 }
 
+/**
+ * 畫面上的編號，例如 #1。儲存與備份仍用 NOTE-0001，
+ * 既有筆記不必轉換，開著舊版頁面的分頁也不會產生重複編號。
+ */
+export const noteLabel = (id: string) => `#${Number(id.slice(5))}`;
+
 /** 新增或更新一筆；開啟後已被其他分頁改過就拒絕，不覆蓋較新的內容。 */
 export function saveNote(
   notes: SiteNote[],

@@ -21,6 +21,7 @@ import {
   MAX_TITLE,
   NOTE_CATEGORIES,
   NOTE_STATUSES,
+  noteLabel,
   noteTime,
   removeNote,
   saveNote,
@@ -158,7 +159,7 @@ function NoteEditor({
               : "新增異常紀錄"}
           {note && (
             <small>
-              {note.id} · {note.author}
+              {noteLabel(note.id)} · {note.author}
             </small>
           )}
         </h3>
@@ -261,7 +262,7 @@ function NoteEditor({
               onClick={() =>
                 download(
                   incidentLog(incident),
-                  `${incident.id}.log`,
+                  `異常紀錄${noteLabel(incident.id)}.log`,
                   "text/plain;charset=utf-8",
                 )
               }
@@ -413,7 +414,7 @@ export function NotesBoard({
                     onClick={() => show({ note })}
                   >
                     <span className="note-title">
-                      <small>{note.id}</small>
+                      <small>{noteLabel(note.id)}</small>
                       <strong>{note.title}</strong>
                     </span>
                     <span className="note-meta">

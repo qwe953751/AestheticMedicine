@@ -7,6 +7,7 @@ import {
   filterNotes,
   fromTaipeiInput,
   incidentLog,
+  noteLabel,
   removeNote,
   saveNote,
   toTaipeiInput,
@@ -62,6 +63,13 @@ describe("筆記規則", () => {
     expect(Date.parse(edited[0].updatedAt)).toBeGreaterThan(
       Date.parse(added[0].updatedAt),
     );
+  });
+  it("畫面編號用 #1，不補零", () => {
+    expect(["NOTE-0001", "NOTE-0012", "NOTE-12345"].map(noteLabel)).toEqual([
+      "#1",
+      "#12",
+      "#12345",
+    ]);
   });
   it("拒絕覆蓋或刪除已被改過的紀錄，也拒絕空白內容", () => {
     const first = saveNote([], task, "frank");
@@ -197,12 +205,13 @@ describe("筆記畫面", () => {
       "新增筆記",
       'aria-label="類型"',
       "待驗證",
-      "NOTE-0001",
+      "#1",
       task.title,
       "1 / 1 筆",
     ])
       expect(html).toContain(text);
     expect(html).not.toContain(incident.title);
+    expect(html).not.toContain("NOTE-");
   });
   it("異常紀錄顯示流程與台北時間，沒有類型篩選", () => {
     const html = render(both(), "incidents");

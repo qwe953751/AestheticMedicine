@@ -63,7 +63,7 @@ App 於登入帳號切換時清空畫面資料並讀取對應區。讀取或上�
 
 ```ts
 type SiteNote = {
-  id: string; // NOTE-0001，取現有最大值加一
+  id: string; // NOTE-0001，取現有最大值加一；畫面以 noteLabel 顯示成 #1
   title: string; body: string; author: string; updatedAt: string;
   status: '待處理'|'處理中'|'待確認'|'已完成';
 } & (
@@ -71,6 +71,8 @@ type SiteNote = {
   | { section: 'incidents'; source: string; occurredAt: string }
 );
 ```
+
+`App.tsx` 以 `isOwner`（角色 owner 且狀態 active，來自 `skin_my_access`）決定是否顯示筆記頁、匯出筆記與還原筆記。筆記不在雲端，沒有 RLS 可以擋，所以這只是畫面限制，不是資料隔離。
 
 Outfit 以網址 `?notesTab=` 直接開啟子頁籤；本站正式版有 query 就顯示空白，所以沒有導入。
 
